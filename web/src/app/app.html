@@ -1,0 +1,11 @@
+<main>
+  <h1>Demo Shop</h1>
+  <p>Which scripts this page is allowed to load ({{ status() }}):</p>
+  <ul>
+    @for (script of scripts; track script.name) {
+      <li>{{ script.allowed() ? '✅' : '⛔' }} {{ script.name }}</li>
+    }
+  </ul>
+</main>
+
+<app-consent-banner />

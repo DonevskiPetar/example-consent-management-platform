@@ -1,0 +1,28 @@
+@if (visible()) {
+  <section class="banner" role="dialog" aria-labelledby="banner-heading">
+    <h2 id="banner-heading">{{ heading() }}</h2>
+    <p>We use necessary cookies to make this site work. With your permission we'd also like to use others.</p>
+
+    <ul>
+      <li><label><input type="checkbox" checked disabled /> necessary</label></li>
+      @for (category of categories; track category) {
+        <li>
+          <label>
+            <input
+              type="checkbox"
+              [checked]="choices()[category]"
+              (change)="toggle(category, $any($event.target).checked)"
+            />
+            {{ category }}
+          </label>
+        </li>
+      }
+    </ul>
+
+    <div class="actions">
+      <button type="button" (click)="rejectAll()" [disabled]="saving()">Reject all</button>
+      <button type="button" (click)="saveChoices()" [disabled]="saving()">Save choices</button>
+      <button type="button" (click)="acceptAll()" [disabled]="saving()">Accept all</button>
+    </div>
+  </section>
+}

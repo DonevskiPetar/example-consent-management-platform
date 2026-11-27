@@ -1,0 +1,12 @@
+services:
+  mongo:
+    image: mongo:8
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+      # Scripts here run once, the first time the container starts with an empty volume.
+      - ./api/seed:/docker-entrypoint-initdb.d:ro
+
+volumes:
+  mongo-data:

@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ConsentService.Api/ConsentService.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ConsentService.Api.Tests/ConsentService.Api.Tests.csproj" />
+  </Folder>
+</Solution>
