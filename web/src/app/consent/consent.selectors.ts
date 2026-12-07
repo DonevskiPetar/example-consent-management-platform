@@ -2,7 +2,7 @@ import { createSelector } from '@ngrx/store';
 import { consentFeature } from './consent.reducer';
 import { ConsentCategory } from './consent.models';
 
-export const { selectDecision, selectStatus, selectSaving } = consentFeature;
+export const { selectDecision, selectStatus, selectSaving, selectError } = consentFeature;
 
 export const selectShowBanner = createSelector(selectDecision, (decision) => decision?.showBanner ?? false);
 

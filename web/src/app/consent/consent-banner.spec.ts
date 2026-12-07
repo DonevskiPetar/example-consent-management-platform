@@ -3,7 +3,7 @@ import { MockStore, provideMockStore } from '@ngrx/store/testing';
 import { ConsentBanner } from './consent-banner';
 import { ConsentActions } from './consent.actions';
 import { BannerReason, ConsentChoices } from './consent.models';
-import { initialState } from './consent.reducer';
+import { ConsentState, initialState } from './consent.reducer';
 
 const allGranted: ConsentChoices = {
   necessary: true,
@@ -12,7 +12,11 @@ const allGranted: ConsentChoices = {
   marketing: true,
 };
 
-async function renderBanner(reason: BannerReason, categories: ConsentChoices = allGranted) {
+async function renderBanner(
+  reason: BannerReason,
+  categories: ConsentChoices = allGranted,
+  state: Partial<ConsentState> = {},
+) {
   TestBed.configureTestingModule({
     imports: [ConsentBanner],
     providers: [
@@ -22,6 +26,7 @@ async function renderBanner(reason: BannerReason, categories: ConsentChoices = a
             ...initialState,
             status: 'loaded',
             decision: { showBanner: true, reason, categories },
+            ...state,
           },
         },
       }),
@@ -49,10 +54,7 @@ describe('ConsentBanner', () => {
   it('saves Marketing as off after the visitor unticks it', async () => {
     const { element, dispatch } = await renderBanner('policy-changed');
 
-    const marketing = [...element.querySelectorAll('label')].find((label) =>
-      label.textContent?.includes('marketing'),
-    )!;
-    marketing.querySelector('input')!.click();
+    element.querySelector<HTMLInputElement>('input[name="marketing"]')!.click();
     [...element.querySelectorAll('button')]
       .find((button) => button.textContent?.includes('Save choices'))!
       .click();
@@ -60,5 +62,70 @@ describe('ConsentBanner', () => {
     expect(dispatch).toHaveBeenCalledWith(
       ConsentActions.save({ categories: { ...allGranted, marketing: false } }),
     );
+  });
+
+  // SP-1440: every category has a readable name, and Necessary can't be turned off.
+  it('lists each category by name, with Necessary always on', async () => {
+    const { element } = await renderBanner('no-consent');
+
+    const names = [...element.querySelectorAll('.category .name')].map((name) =>
+      name.firstChild?.textContent?.trim(),
+    );
+    const necessary = element.querySelector<HTMLInputElement>('input[name="necessary"]')!;
+
+    expect(names).toEqual(['Necessary', 'Preferences', 'Statistics', 'Marketing']);
+    expect(necessary.checked).toBe(true);
+    expect(necessary.disabled).toBe(true);
+  });
+
+  it('saves only Statistics when the visitor picks it in the preferences', async () => {
+    const noneGranted: ConsentChoices = {
+      necessary: true,
+      preferences: false,
+      statistics: false,
+      marketing: false,
+    };
+    const { element, dispatch } = await renderBanner('no-consent', noneGranted);
+
+    element.querySelector<HTMLElement>('details.preferences summary')!.click();
+    [...element.querySelectorAll('label')]
+      .find((label) => label.textContent?.includes('Statistics'))!
+      .click();
+    [...element.querySelectorAll('button')]
+      .find((button) => button.textContent?.includes('Save choices'))!
+      .click();
+
+    expect(dispatch).toHaveBeenLastCalledWith(
+      ConsentActions.save({ categories: { ...noneGranted, statistics: true } }),
+    );
+  });
+
+  it('tells the visitor when their choice could not be saved', async () => {
+    const error = 'Could not save your choice. Please try again.';
+    const { element } = await renderBanner('no-consent', allGranted, { error });
+
+    expect(element.querySelector('[role="alert"]')?.textContent?.trim()).toBe(error);
+  });
+
+  it('shows that a save is in progress and blocks a second one', async () => {
+    const { element } = await renderBanner('no-consent', allGranted, { saving: true });
+
+    const buttons = [...element.querySelectorAll('button')];
+
+    expect(element.querySelector('.banner')?.getAttribute('aria-busy')).toBe('true');
+    expect(buttons.map((button) => button.textContent?.trim())).toContain('Saving…');
+    expect(buttons.every((button) => button.disabled)).toBe(true);
+  });
+
+  // Refusing must be as easy as accepting: both sit on the first layer, outside the preferences.
+  it('offers Reject all next to Accept all without opening the preferences', async () => {
+    const { element } = await renderBanner('no-consent');
+
+    const firstLayer = [...element.querySelectorAll('.actions button')].map((button) =>
+      button.textContent?.trim(),
+    );
+
+    expect(firstLayer).toEqual(['Reject all', 'Accept all']);
+    expect(element.querySelector('details.preferences')?.hasAttribute('open')).toBe(false);
   });
 });

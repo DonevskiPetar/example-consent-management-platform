@@ -1,27 +1,80 @@
 @if (visible()) {
-  <section class="banner" role="dialog" aria-labelledby="banner-heading">
-    <h2 id="banner-heading">{{ heading() }}</h2>
-    <p>We use necessary cookies to make this site work. With your permission we'd also like to use others.</p>
+  <!-- A named section is a landmark region: the banner doesn't block the page or take focus. -->
+  <section
+    class="banner"
+    aria-labelledby="banner-heading"
+    aria-describedby="banner-intro"
+    [attr.aria-busy]="saving()"
+  >
+    <header class="header">
+      <span class="icon" aria-hidden="true">
+        <svg
+          viewBox="0 0 24 24"
+          width="16"
+          height="16"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M21 12.5A9 9 0 1 1 11.5 3a3 3 0 0 0 3.5 3.5 3 3 0 0 0 3 3 3 3 0 0 0 3 3Z" />
+          <circle cx="8.5" cy="10.5" r="1" fill="currentColor" stroke="none" />
+          <circle cx="15" cy="15.5" r="1" fill="currentColor" stroke="none" />
+          <circle cx="9.5" cy="16" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      </span>
+      <h2 id="banner-heading">{{ heading() }}</h2>
+    </header>
 
-    <ul>
-      <li><label><input type="checkbox" checked disabled /> necessary</label></li>
-      @for (category of categories; track category) {
+    <p id="banner-intro" class="intro">
+      We use necessary cookies to make this site work. With your permission we'd also like to use
+      others.
+    </p>
+
+    <details class="preferences">
+      <summary>Manage preferences</summary>
+
+      <ul class="categories">
         <li>
-          <label>
-            <input
-              type="checkbox"
-              [checked]="choices()[category]"
-              (change)="toggle(category, $any($event.target).checked)"
-            />
-            {{ category }}
+          <label class="category">
+            <span class="text">
+              <span class="name">Necessary <span class="always-on">Always on</span></span>
+              <span class="description">Keep the site secure and working.</span>
+            </span>
+            <input type="checkbox" role="switch" name="necessary" checked disabled />
           </label>
         </li>
-      }
-    </ul>
+        @for (category of categories; track category.id) {
+          <li>
+            <label class="category">
+              <span class="text">
+                <span class="name">{{ category.name }}</span>
+                <span class="description">{{ category.description }}</span>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                [name]="category.id"
+                [checked]="choices()[category.id]"
+                (change)="toggle(category.id, $any($event.target).checked)"
+              />
+            </label>
+          </li>
+        }
+      </ul>
+
+      <button type="button" class="save" (click)="saveChoices()" [disabled]="saving()">
+        {{ saving() ? 'Saving…' : 'Save choices' }}
+      </button>
+    </details>
+
+    @if (error(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
 
     <div class="actions">
       <button type="button" (click)="rejectAll()" [disabled]="saving()">Reject all</button>
-      <button type="button" (click)="saveChoices()" [disabled]="saving()">Save choices</button>
       <button type="button" (click)="acceptAll()" [disabled]="saving()">Accept all</button>
     </div>
   </section>
