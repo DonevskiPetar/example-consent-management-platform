@@ -14,7 +14,11 @@ export class ConsentApiService {
     return this.http.get<ConsentDecision>(this.url());
   }
 
-  save(categories: Partial<ConsentChoices>): Observable<void> {
+  /**
+   * Saves the visitor's complete choice. Every category is required, because the API treats a
+   * category that is left out as withdrawn.
+   */
+  save(categories: ConsentChoices): Observable<void> {
     return this.http.put<void>(this.url(), { categories });
   }
 
