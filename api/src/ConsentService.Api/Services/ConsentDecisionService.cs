@@ -1,10 +1,14 @@
+using ConsentService.Api.Common;
 using ConsentService.Api.Data;
 using ConsentService.Api.Domain;
 
 namespace ConsentService.Api.Services;
 
-public sealed class ConsentDecisionService(IConsentStore consents, IDomainConfigs domains)
+public sealed class ConsentDecisionService(IConsentStore consents, IDomainConfigs domains, IClock clock)
 {
+    /// <summary>How long consent lasts before the visitor is asked again.</summary>
+    public const int ConsentValidityMonths = 12;
+
     /// <summary>Works out whether to show the banner and which categories are allowed. Null if the domain is unknown.</summary>
     public async Task<ConsentDecision?> DecideAsync(string domainId, string visitorId, CancellationToken ct = default)
     {
@@ -23,6 +27,11 @@ public sealed class ConsentDecisionService(IConsentStore consents, IDomainConfig
         if (record.PolicyVersion != domain.PolicyVersion)
         {
             return ConsentDecision.NecessaryOnly(BannerReason.PolicyChanged);
+        }
+
+        if (HasExpired(record))
+        {
+            return ConsentDecision.NecessaryOnly(BannerReason.ConsentExpired);
         }
 
         var categories = new Dictionary<ConsentCategory, bool>(record.Categories)
@@ -61,8 +70,16 @@ public sealed class ConsentDecisionService(IConsentStore consents, IDomainConfig
             VisitorId = visitorId,
             Categories = categories,
             PolicyVersion = domain.PolicyVersion,
-            RecordedAt = DateTimeOffset.UtcNow,
+            RecordedAt = clock.UtcNow,
         }, ct);
         return true;
     }
+
+    /// <summary>
+    /// Consent expires on the anniversary of when it was given. Records imported from v1 have
+    /// no date, so we can't show they are recent: they count as expired.
+    /// </summary>
+    private bool HasExpired(ConsentRecord record) =>
+        record.RecordedAt is not { } recordedAt
+        || ConsentDates.HasElapsed(recordedAt, ConsentValidityMonths, clock.UtcNow);
 }

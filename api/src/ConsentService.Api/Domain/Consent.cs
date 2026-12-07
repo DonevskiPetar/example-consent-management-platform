@@ -13,6 +13,9 @@ public enum BannerReason
     None,
     NoConsent,
     PolicyChanged,
+
+    /// <summary>The visitor's consent is too old and has to be given again.</summary>
+    ConsentExpired,
 }
 
 public sealed class ConsentRecord
