@@ -106,6 +106,19 @@ public class ConsentDecisionServiceTests
     }
 
     [Fact]
+    public async Task Consent_can_be_granted_again_after_it_was_withdrawn()
+    {
+        var service = CreateService(Record("visitor", marketing: true));
+
+        await service.SaveAsync(Domain, "visitor", new Dictionary<ConsentCategory, bool> { [ConsentCategory.Marketing] = false });
+        await service.SaveAsync(Domain, "visitor", new Dictionary<ConsentCategory, bool> { [ConsentCategory.Marketing] = true });
+
+        var decision = (await service.DecideAsync(Domain, "visitor"))!;
+        Assert.True(decision.Categories[ConsentCategory.Marketing]);
+        Assert.False(decision.Categories[ConsentCategory.Statistics]);
+    }
+
+    [Fact]
     public async Task Necessary_stays_allowed_even_if_a_save_refuses_it()
     {
         var service = CreateService();
