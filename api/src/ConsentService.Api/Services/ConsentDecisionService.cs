@@ -32,7 +32,11 @@ public sealed class ConsentDecisionService(IConsentStore consents, IDomainConfig
         return new ConsentDecision(false, BannerReason.None, categories);
     }
 
-    /// <summary>Stores the visitor's choice. Returns false if the domain is unknown.</summary>
+    /// <summary>
+    /// Stores the visitor's choice, replacing any earlier one. Categories missing from
+    /// <paramref name="choices"/> are stored as not granted, so a visitor can withdraw consent.
+    /// Returns false if the domain is unknown.
+    /// </summary>
     public async Task<bool> SaveAsync(
         string domainId,
         string visitorId,
@@ -45,18 +49,11 @@ public sealed class ConsentDecisionService(IConsentStore consents, IDomainConfig
             return false;
         }
 
-        // Merge with what we already have so a partial update doesn't wipe the visitor's other choices.
-        var existing = await consents.FindAsync(domainId, visitorId, ct);
-        var categories = existing is null
-            ? new Dictionary<ConsentCategory, bool>()
-            : new Dictionary<ConsentCategory, bool>(existing.Categories);
-
-        foreach (var (category, granted) in choices)
-        {
-            categories[category] = granted;
-        }
-
-        categories[ConsentCategory.Necessary] = true;
+        // Each save is the visitor's complete answer: anything they didn't grant is withdrawn.
+        // Necessary cookies can't be refused.
+        var categories = Enum.GetValues<ConsentCategory>().ToDictionary(
+            category => category,
+            category => category == ConsentCategory.Necessary || choices.GetValueOrDefault(category));
 
         await consents.UpsertAsync(new ConsentRecord
         {
