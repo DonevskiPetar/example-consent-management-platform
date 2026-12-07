@@ -7,9 +7,26 @@ import {
   ConsentCategory,
   ConsentChoices,
 } from './consent.models';
-import { selectBannerReason, selectDecision, selectSaving, selectShowBanner } from './consent.selectors';
+import {
+  selectBannerReason,
+  selectDecision,
+  selectError,
+  selectSaving,
+  selectShowBanner,
+} from './consent.selectors';
 
-const OPTIONAL_CATEGORIES = CONSENT_CATEGORIES.filter((c) => c !== 'necessary');
+type OptionalCategory = Exclude<ConsentCategory, 'necessary'>;
+
+// Keyed by category, so a category added without text here is a compile error.
+const CATEGORY_TEXT: Record<OptionalCategory, { name: string; description: string }> = {
+  preferences: { name: 'Preferences', description: 'Remember your settings, like language.' },
+  statistics: { name: 'Statistics', description: 'Help us understand how the site is used.' },
+  marketing: { name: 'Marketing', description: 'Show you relevant ads on other sites.' },
+};
+
+const OPTIONAL_CATEGORIES = CONSENT_CATEGORIES.filter(
+  (category): category is OptionalCategory => category !== 'necessary',
+).map((id) => ({ id, ...CATEGORY_TEXT[id] }));
 
 // Tells returning visitors why they're being asked again. Keyed by reason, so a new reason
 // without a heading is a compile error.
@@ -31,6 +48,7 @@ export class ConsentBanner {
 
   protected readonly visible = this.store.selectSignal(selectShowBanner);
   protected readonly saving = this.store.selectSignal(selectSaving);
+  protected readonly error = this.store.selectSignal(selectError);
   private readonly reason = this.store.selectSignal(selectBannerReason);
   private readonly decision = this.store.selectSignal(selectDecision);
 
