@@ -8,23 +8,39 @@ public class ConsentDecisionServiceTests
 {
     private const string Domain = InMemoryDomainConfigs.DomainId;
 
-    private static ConsentRecord Record(string visitorId, string policyVersion = InMemoryDomainConfigs.PolicyVersion, bool marketing = true) => new()
+    // Every test runs at this fixed time, so expiry doesn't depend on when the tests run.
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private static ConsentRecord Record(string visitorId, string policyVersion = InMemoryDomainConfigs.PolicyVersion, bool marketing = true) =>
+        RecordFrom(visitorId, new DateTimeOffset(2026, 9, 1, 10, 0, 0, TimeSpan.Zero), policyVersion, marketing);
+
+    private static ConsentRecord RecordFrom(
+        string visitorId,
+        DateTimeOffset? recordedAt,
+        string policyVersion = InMemoryDomainConfigs.PolicyVersion,
+        bool marketing = true)
     {
-        DomainId = Domain,
-        VisitorId = visitorId,
-        PolicyVersion = policyVersion,
-        RecordedAt = new DateTimeOffset(2026, 9, 1, 10, 0, 0, TimeSpan.Zero),
-        Categories = new()
+        return new ConsentRecord
         {
-            [ConsentCategory.Necessary] = true,
-            [ConsentCategory.Preferences] = true,
-            [ConsentCategory.Statistics] = true,
-            [ConsentCategory.Marketing] = marketing,
-        },
-    };
+            DomainId = Domain,
+            VisitorId = visitorId,
+            PolicyVersion = policyVersion,
+            RecordedAt = recordedAt,
+            Categories = new()
+            {
+                [ConsentCategory.Necessary] = true,
+                [ConsentCategory.Preferences] = true,
+                [ConsentCategory.Statistics] = true,
+                [ConsentCategory.Marketing] = marketing,
+            },
+        };
+    }
 
     private static ConsentDecisionService CreateService(params ConsentRecord[] records) =>
-        new(new InMemoryConsentStore(records), new InMemoryDomainConfigs());
+        CreateService(new FakeClock(Now), records);
+
+    private static ConsentDecisionService CreateService(FakeClock clock, params ConsentRecord[] records) =>
+        new(new InMemoryConsentStore(records), new InMemoryDomainConfigs(), clock);
 
     [Fact]
     public async Task Unknown_domain_returns_null()
@@ -61,6 +77,97 @@ public class ConsentDecisionServiceTests
         Assert.True(decision.ShowBanner);
         Assert.Equal(BannerReason.PolicyChanged, decision.Reason);
         Assert.False(decision.Categories[ConsentCategory.Marketing]);
+    }
+
+    // SP-1423: consent is refreshed once it is 12 months old.
+    [Fact]
+    public async Task Consent_just_under_12_months_old_is_still_valid()
+    {
+        var service = CreateService(RecordFrom("visitor", Now.AddMonths(-12).AddSeconds(1)));
+
+        var decision = (await service.DecideAsync(Domain, "visitor"))!;
+
+        Assert.False(decision.ShowBanner);
+        Assert.Equal(BannerReason.None, decision.Reason);
+        Assert.True(decision.Categories[ConsentCategory.Marketing]);
+    }
+
+    [Theory]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(36)]
+    public async Task Consent_12_or_more_months_old_asks_again_and_allows_only_necessary(int monthsOld)
+    {
+        var service = CreateService(RecordFrom("visitor", Now.AddMonths(-monthsOld)));
+
+        var decision = (await service.DecideAsync(Domain, "visitor"))!;
+
+        Assert.True(decision.ShowBanner);
+        Assert.Equal(BannerReason.ConsentExpired, decision.Reason);
+        Assert.True(decision.Categories[ConsentCategory.Necessary]);
+        Assert.False(decision.Categories[ConsentCategory.Preferences]);
+        Assert.False(decision.Categories[ConsentCategory.Statistics]);
+        Assert.False(decision.Categories[ConsentCategory.Marketing]);
+    }
+
+    [Fact]
+    public async Task Consent_given_on_29_February_expires_on_28_February_the_next_year()
+    {
+        var givenOnLeapDay = new DateTimeOffset(2028, 2, 29, 9, 0, 0, TimeSpan.Zero);
+        var clock = new FakeClock(new DateTimeOffset(2029, 2, 27, 23, 59, 59, TimeSpan.Zero));
+        var service = CreateService(clock, RecordFrom("visitor", givenOnLeapDay));
+
+        Assert.False((await service.DecideAsync(Domain, "visitor"))!.ShowBanner);
+
+        clock.UtcNow = new DateTimeOffset(2029, 2, 28, 9, 0, 0, TimeSpan.Zero);
+        Assert.Equal(BannerReason.ConsentExpired, (await service.DecideAsync(Domain, "visitor"))!.Reason);
+    }
+
+    [Fact]
+    public async Task Imported_consent_without_a_date_asks_again()
+    {
+        var service = CreateService(RecordFrom("visitor", recordedAt: null));
+
+        var decision = (await service.DecideAsync(Domain, "visitor"))!;
+
+        Assert.True(decision.ShowBanner);
+        Assert.Equal(BannerReason.ConsentExpired, decision.Reason);
+        Assert.False(decision.Categories[ConsentCategory.Marketing]);
+    }
+
+    [Fact]
+    public async Task A_policy_change_is_reported_before_expiry()
+    {
+        var service = CreateService(RecordFrom("visitor", Now.AddMonths(-13), policyVersion: "2024-10"));
+
+        Assert.Equal(BannerReason.PolicyChanged, (await service.DecideAsync(Domain, "visitor"))!.Reason);
+    }
+
+    [Fact]
+    public async Task Choosing_again_after_expiry_hides_the_banner()
+    {
+        var service = CreateService(RecordFrom("visitor", Now.AddMonths(-13)));
+
+        await service.SaveAsync(Domain, "visitor", new Dictionary<ConsentCategory, bool> { [ConsentCategory.Statistics] = true });
+
+        var decision = (await service.DecideAsync(Domain, "visitor"))!;
+        Assert.False(decision.ShowBanner);
+        Assert.True(decision.Categories[ConsentCategory.Statistics]);
+        Assert.False(decision.Categories[ConsentCategory.Marketing]);
+    }
+
+    [Fact]
+    public async Task Saved_consent_expires_12_months_after_it_was_given()
+    {
+        var clock = new FakeClock(Now);
+        var service = CreateService(clock);
+        await service.SaveAsync(Domain, "visitor", new Dictionary<ConsentCategory, bool> { [ConsentCategory.Statistics] = true });
+
+        clock.UtcNow = Now.AddMonths(12).AddSeconds(-1);
+        Assert.False((await service.DecideAsync(Domain, "visitor"))!.ShowBanner);
+
+        clock.UtcNow = Now.AddMonths(12);
+        Assert.Equal(BannerReason.ConsentExpired, (await service.DecideAsync(Domain, "visitor"))!.Reason);
     }
 
     [Fact]
