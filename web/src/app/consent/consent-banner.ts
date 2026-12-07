@@ -1,10 +1,25 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { ConsentActions } from './consent.actions';
-import { CONSENT_CATEGORIES, ConsentCategory, ConsentChoices } from './consent.models';
+import {
+  BannerReason,
+  CONSENT_CATEGORIES,
+  ConsentCategory,
+  ConsentChoices,
+} from './consent.models';
 import { selectBannerReason, selectDecision, selectSaving, selectShowBanner } from './consent.selectors';
 
 const OPTIONAL_CATEGORIES = CONSENT_CATEGORIES.filter((c) => c !== 'necessary');
+
+// Tells returning visitors why they're being asked again. Keyed by reason, so a new reason
+// without a heading is a compile error.
+const HEADINGS: Record<BannerReason, string> = {
+  none: 'We use cookies',
+  'no-consent': 'We use cookies',
+  'policy-changed': 'Our cookie policy has changed',
+  // Also shown for v1 imports, whose age we don't know, so it doesn't mention a year.
+  'consent-expired': "It's been a while since you chose your cookie settings",
+};
 
 @Component({
   selector: 'app-consent-banner',
@@ -22,9 +37,7 @@ export class ConsentBanner {
   protected readonly categories = OPTIONAL_CATEGORIES;
   protected readonly choices = signal<ConsentChoices>(allSetTo(false));
 
-  protected readonly heading = computed(() =>
-    this.reason() === 'policy-changed' ? 'Our cookie policy has changed' : 'We use cookies',
-  );
+  protected readonly heading = computed(() => HEADINGS[this.reason() ?? 'no-consent']);
 
   constructor() {
     // Start the toggles from whatever the visitor chose last time.
